@@ -1,7 +1,7 @@
 #!/bin/sh
 # Name: wordif.sh
 # Author: Rob Toscani
-# Date: 15th September 2026
+# Date: 5th October 2026
 # Description: This program performs word-by-word comparison between
 # two plain-text-files.
 #
@@ -251,26 +251,41 @@ normalize()
     # https://en.wikipedia.org/wiki/Whitespace_character#Unicode
     # \x-codes obtained through: echo "$(printf '\u00AD')" | hexdump -C
 
-    awk -v reunite=$reunite '\
-    BEGIN {
-        prev = ""
-    }
-    {
+    # Breaking symbols are: (soft)hyphen or Unicode 2006-, 2009-, 200A-, 200B- or 200C space:
+    breaksymbol="-|\xc2\xad|\xe2\x80\x86|\xe2\x80\x89|\xe2\x80\x8a|\xe2\x80\x8b|\xe2\x80\x8c"
+    alnum="^	,.?/:;' ~!@#$%^&*(){}+=|_-"  # Locale-independent [:alnum:] approximation
+    alpha="^0-9$alnum"                       # Locale-independent [:alpha:] approximation
+
+    awk '{
         gsub(/\r/,           "" )     # Remove  Carriage Return
         gsub(/ *$/,          "" )     # Remove  Trailing Space(s)
         gsub(/\xef\xbb\xbf/, "" )     # Remove  Zero-Width No-Break Space U+FEFF
         gsub(/\xe2\x81\xa0/, "" )     # Remove  Zero-Width Word Joiner    U+2060
         gsub(/\xc2\xa0/,     " ")     # Replace Non-Breaking Space        U+00A0 by Space
         gsub(/\xe2\x80\xaf/, " ")     # Replace Narrow No-Break Space     U+202F by Space
+        print
+    }' "$1" |
 
-        # Breaking symbols are: (soft)hyphen or Unicode 2006-, 2009-, 200A-, 200B- or 200C space:
-        breaksymbol = "[^\t\n ](-|\xc2\xad|\xe2\x80\x86|\xe2\x80\x89|\xe2\x80\x8a|\xe2\x80\x8b|\xe2\x80\x8c)$"
+    # With -r option: reunite word(s) broken within a text line:
+    if [ $reunite = true ]; then
+        sed -E "s/([$alpha])($breaksymbol) +([$alpha])/\1\3/g"
+    else
+        cat
+    fi |
+
+    awk -v reunite="$reunite" -v alnum="$alnum" '\
+    BEGIN {
+        prev = ""
+    }
+    {
+        # Word broken off at end of text line:
+        endbreak = "["alnum"]('"$breaksymbol"')$"
 
         # If present line is empty, determine whether to skip or else what to print:
         if ($0 == "") {
             # If the previous line ends with a breaking symbol and "reunite" = true ...
             # ... skip the empty line and wait for the next non-empty line:
-            if (prev ~ breaksymbol && reunite == "true") {
+            if (prev ~ endbreak && reunite == "true") {
                 # Do nothing, wait for the next non-empty line:
             } else {
                 # Print the previous line if not empty:
@@ -284,9 +299,9 @@ normalize()
             next
         }
 
-        # With -r option: re-unite words broken off at the end of a line, otherwise dont:
-        if (prev ~ breaksymbol && reunite == "true") {
-            sub(/.$/, "", prev)
+        # With -r option: reunite words broken off at the end of a line, otherwise dont:
+        if (prev ~ endbreak && reunite == "true") {
+            sub("('"$breaksymbol"')$", "", prev)
             prev = prev $0
         } else {
             if (prev != "") {
@@ -297,7 +312,7 @@ normalize()
     }
     END {
         if (prev != "") print prev
-    }' "$1"
+    }'
 }
 
 cut_invisible()
